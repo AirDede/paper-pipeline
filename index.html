@@ -1,1 +1,621 @@
-Hello!
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Paper Pipeline</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PaperPipeline" />
+  <meta name="theme-color" content="#0f172a" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen font-sans pb-16">
+  <div id="app" class="max-w-5xl mx-auto px-4 py-5">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+          <span>📚</span> Paper Pipeline
+        </h1>
+        <p id="sync-status" class="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> Connessione a Firebase…
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-export" class="text-xs font-medium px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 transition">
+          Backup JSON
+        </button>
+        <button id="btn-new-paper" class="text-xs font-semibold px-3.5 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition">
+          + Nuovo Paper
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Timer Banner -->
+    <div id="timer-banner" class="hidden mb-5 bg-slate-900 text-white rounded-xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
+      <div class="min-w-0">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Timer Focus attivo</div>
+        <div id="timer-task-label" class="text-sm font-medium truncate">—</div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <div id="timer-display" class="font-mono text-xl font-bold tabular-nums">00:00</div>
+        <button id="timer-stop" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white transition">
+          Salva & Stop
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex gap-1.5 bg-slate-200/70 p-1 rounded-xl mb-5 w-full sm:w-fit overflow-x-auto no-scrollbar">
+      <button data-tab="papers" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm whitespace-nowrap">
+        Pipeline Articoli
+      </button>
+      <button data-tab="today" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        Pianifica Oggi
+      </button>
+      <button data-tab="calendar" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        Mappa Progressi
+      </button>
+    </nav>
+
+    <!-- Tab: Papers -->
+    <section id="tab-papers" class="space-y-4">
+      <div id="kpi-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+      <div id="papers-list" class="space-y-3"></div>
+    </section>
+
+    <!-- Tab: Today (Time-blocking) -->
+    <section id="tab-today" class="hidden space-y-5">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-900">Budget ore di ricerca (Oggi)</h2>
+          <p id="today-summary" class="text-xs text-slate-500 mt-0.5">0h pianificate su 4h</p>
+        </div>
+        <select id="daily-budget-select" class="text-xs font-medium border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50">
+          <option value="2">2 ore / giorno</option>
+          <option value="3">3 ore / giorno</option>
+          <option value="4" selected>4 ore / giorno</option>
+          <option value="5">5 ore / giorno</option>
+          <option value="6">6 ore / giorno</option>
+          <option value="8">8 ore / giorno</option>
+        </select>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4" id="slots-container"></div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Task pendenti da assegnare a oggi</h3>
+        <div id="unassigned-tasks" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- Tab: Calendar Heatmap -->
+    <section id="tab-calendar" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Mappa Progressi (Ultime 12 settimane)</h2>
+            <p class="text-xs text-slate-500">Ogni colore rappresenta un articolo su cui hai lavorato quel giorno.</p>
+          </div>
+          <div id="streak-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"></div>
+        </div>
+        <div id="heatmap-grid" class="grid grid-cols-12 sm:grid-cols-14 gap-1.5"></div>
+        <div id="heatmap-legend" class="flex flex-wrap gap-3 mt-4 pt-3 border-t border-slate-100 text-xs"></div>
+      </div>
+      <div id="day-detail" class="bg-white rounded-xl border border-slate-200 p-4 text-sm text-slate-600">
+        Clicca un giorno nella griglia per vedere cosa hai fatto.
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Paper Detail -->
+  <div id="paper-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-xl">
+      <div class="flex items-start justify-between gap-2">
+        <h2 id="modal-title" class="text-lg font-bold text-slate-900">Nuovo Articolo</h2>
+        <button id="modal-close" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1">&times;</button>
+      </div>
+      <form id="paper-form" class="space-y-3 text-xs">
+        <input type="hidden" id="f-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Titolo breve / Acronimo</label>
+            <input id="f-title" required class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="es. Paper-Biochar-2026" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Colore mappa</label>
+            <input id="f-color" type="color" class="w-full h-9 border border-slate-200 rounded-lg p-1 cursor-pointer" value="#6366f1" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Target (Rivista / Conf.)</label>
+            <input id="f-venue" class="w-full border border-slate-200 rounded-lg px-3 py-2" placeholder="es. Nature / IEEE" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Deadline</label>
+            <input id="f-deadline" type="date" class="w-full border border-slate-200 rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Stato</label>
+            <select id="f-status" class="w-full border border-slate-200 rounded-lg px-3 py-2 bg-white">
+              <option>Idea / Analisi dati</option>
+              <option>Prima stesura</option>
+              <option>Revisione coautori</option>
+              <option>Pronto per submission</option>
+              <option>Under Review</option>
+              <option>Major / Minor Revision</option>
+              <option>Accettato / Pubblicato</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Coautori</label>
+            <input id="f-authors" class="w-full border border-slate-200 rounded-lg px-3 py-2" placeholder="es. Io, Marco, Giulia" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Prossima azione & chi ha la palla</label>
+          <input id="f-next" class="w-full border border-slate-200 rounded-lg px-3 py-2" placeholder="es. Io: scrivere sezione Metodi" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Link Overleaf / Drive / Docs</label>
+          <input id="f-link" type="url" class="w-full border border-slate-200 rounded-lg px-3 py-2" placeholder="https://..." />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Note / Commenti reviewer</label>
+          <textarea id="f-notes" rows="2" class="w-full border border-slate-200 rounded-lg px-3 py-2"></textarea>
+        </div>
+
+        <!-- Micro-tasks section -->
+        <div class="pt-3 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <label class="font-bold text-slate-700">Micro-task & stima tempi</label>
+          </div>
+          <div id="modal-tasks" class="space-y-1.5 mb-2.5"></div>
+          <div class="flex gap-2">
+            <input id="new-task-title" class="flex-1 border border-slate-200 rounded-lg px-2.5 py-1.5" placeholder="Nuovo task (es. Grafico risultati)..." />
+            <select id="new-task-min" class="border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50">
+              <option value="30">30m</option>
+              <option value="60" selected>1h</option>
+              <option value="90">1.5h</option>
+              <option value="120">2h</option>
+              <option value="180">3h</option>
+            </select>
+            <button type="button" id="btn-add-task" class="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-semibold">+</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+          <button type="button" id="btn-delete-paper" class="hidden text-rose-600 font-semibold hover:underline">Elimina paper</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" id="btn-cancel" class="px-4 py-2 rounded-lg border border-slate-200 font-semibold">Annulla</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700">Salva</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Firebase + App Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAg_Gp2mic3JJDqaQ3xTD0o4GaS5Wz9_tE",
+      authDomain: "paper-pipeline-bf0e2.firebaseapp.com",
+      projectId: "paper-pipeline-bf0e2",
+      storageBucket: "paper-pipeline-bf0e2.firebasestorage.app",
+      messagingSenderId: "991153647516",
+      appId: "1:991153647516:web:07c99306d5b3c77741e259",
+      measurementId: "G-WDCLFE9ZNW"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const STATE_DOC = doc(db, "paperPipeline", "mainState");
+
+    const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#8b5cf6", "#ef4444"];
+    const SLOTS = ["Mattina", "Pomeriggio", "Sera"];
+
+    let state = {
+      dailyBudgetHours: 4,
+      papers: [],
+      logs: [] // { date: 'YYYY-MM-DD', paperId, taskTitle, minutes }
+    };
+
+    let editingTasks = [];
+    let activeTimer = null; // { paperId, taskId, taskTitle, startedAt, interval }
+
+    const todayStr = () => new Date().toISOString().slice(0, 10);
+    const syncEl = document.getElementById("sync-status");
+
+    function setSyncUI(status, text) {
+      const dot = status === "ok" ? "bg-emerald-500" : status === "err" ? "bg-rose-500" : "bg-amber-400";
+      syncEl.innerHTML = `<span class="w-2 h-2 rounded-full ${dot} inline-block"></span> ${text}`;
+    }
+
+    // Real-time sync from Firestore
+    onSnapshot(STATE_DOC, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        state = {
+          dailyBudgetHours: data.dailyBudgetHours || 4,
+          papers: Array.isArray(data.papers) ? data.papers : [],
+          logs: Array.isArray(data.logs) ? data.logs : []
+        };
+        document.getElementById("daily-budget-select").value = state.dailyBudgetHours;
+      }
+      setSyncUI("ok", "Sincronizzato su Cloud (Mac ↔ iPhone)");
+      renderAll();
+    }, (err) => {
+      console.error(err);
+      setSyncUI("err", "Errore connessione Firebase (controlla regole Firestore)");
+    });
+
+    async function saveState() {
+      try {
+        setSyncUI("loading", "Salvataggio…");
+        await setDoc(STATE_DOC, state);
+        setSyncUI("ok", "Sincronizzato su Cloud (Mac ↔ iPhone)");
+      } catch (e) {
+        console.error(e);
+        setSyncUI("err", "Impossibile salvare su Firebase");
+      }
+      renderAll();
+    }
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => {
+          b.className = "tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap";
+        });
+        btn.className = "tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm whitespace-nowrap";
+        ["papers", "today", "calendar"].forEach(t => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== btn.dataset.tab);
+        });
+        renderAll();
+      });
+    });
+
+    function renderAll() {
+      renderPapers();
+      renderToday();
+      renderCalendar();
+    }
+
+    function renderPapers() {
+      const kpi = document.getElementById("kpi-grid");
+      const active = state.papers.filter(p => p.status !== "Accettato / Pubblicato").length;
+      const myTurn = state.papers.filter(p => (p.next || "").toLowerCase().startsWith("io")).length;
+      const soon = state.papers.filter(p => {
+        if (!p.deadline || p.status === "Accettato / Pubblicato") return false;
+        const diff = (new Date(p.deadline) - new Date()) / 86400000;
+        return diff >= -1 && diff <= 14;
+      }).length;
+      const totalLoggedMin = state.logs.reduce((s, l) => s + (l.minutes || 0), 0);
+
+      kpi.innerHTML = [
+        { label: "Paper attivi", val: active, cls: "text-slate-900" },
+        { label: "Palla a me", val: myTurn, cls: "text-indigo-600" },
+        { label: "Scadono ≤ 14gg", val: soon, cls: soon > 0 ? "text-rose-600" : "text-slate-900" },
+        { label: "Ore tracciate", val: (totalLoggedMin / 60).toFixed(1) + "h", cls: "text-emerald-600" }
+      ].map(k => `
+        <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+          <div class="text-[11px] font-medium text-slate-500">${k.label}</div>
+          <div class="text-xl font-bold mt-0.5 ${k.cls}">${k.val}</div>
+        </div>
+      `).join("");
+
+      const list = document.getElementById("papers-list");
+      if (state.papers.length === 0) {
+        list.innerHTML = `<div class="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-sm text-slate-500">Nessun articolo ancora. Clicca <b>+ Nuovo Paper</b> per iniziare!</div>`;
+        return;
+      }
+
+      list.innerHTML = state.papers.map(p => {
+        const tasks = p.tasks || [];
+        const done = tasks.filter(t => t.done).length;
+        const estMin = tasks.reduce((s, t) => s + (Number(t.estMin) || 0), 0);
+        const loggedMin = state.logs.filter(l => l.paperId === p.id).reduce((s, l) => s + (l.minutes || 0), 0);
+        const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-4 hover:border-slate-300 transition cursor-pointer paper-card" data-id="${p.id}">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.color || '#6366f1'}"></span>
+                <div class="min-w-0">
+                  <h3 class="text-sm font-bold text-slate-900 truncate">${p.title}</h3>
+                  <div class="text-xs text-slate-500">${p.venue || "Rivista da definire"}${p.authors ? " · " + p.authors : ""}</div>
+                </div>
+              </div>
+              <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${p.status}</span>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="text-slate-700"><span class="font-semibold">Prossima azione:</span> ${p.next || "—"}</div>
+              <div class="text-slate-500 font-medium">${p.deadline ? "⏰ " + p.deadline : ""}</div>
+            </div>
+            <div class="mt-3 flex items-center gap-3">
+              <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full rounded-full" style="width:${pct}%; background:${p.color || '#6366f1'}"></div>
+              </div>
+              <span class="text-[11px] text-slate-500 font-medium tabular-nums">${done}/${tasks.length} task · ${(loggedMin/60).toFixed(1)}h / ${(estMin/60).toFixed(1)}h</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.querySelectorAll(".paper-card").forEach(card => {
+        card.addEventListener("click", () => openModal(card.dataset.id));
+      });
+    }
+
+    function renderToday() {
+      const today = todayStr();
+      const planned = [];
+      const unassigned = [];
+
+      state.papers.forEach(p => {
+        (p.tasks || []).forEach(t => {
+          if (t.done) return;
+          const item = { paper: p, task: t };
+          if (t.plannedDate === today && t.slot) planned.push(item);
+          else unassigned.push(item);
+        });
+      });
+
+      const totalPlannedMin = planned.reduce((s, x) => s + (Number(x.task.estMin) || 0), 0);
+      document.getElementById("today-summary").textContent =
+        `${(totalPlannedMin / 60).toFixed(1)}h pianificate su ${state.dailyBudgetHours}h`;
+
+      const slotsEl = document.getElementById("slots-container");
+      slotsEl.innerHTML = SLOTS.map(slot => {
+        const items = planned.filter(x => x.task.slot === slot);
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">${slot}</h3>
+            <div class="space-y-2">
+              ${items.length === 0 ? `<div class="text-xs text-slate-400 italic">Nessun task</div>` : items.map(({ paper, task }) => `
+                <div class="p-2.5 rounded-lg border border-slate-100 bg-slate-50 space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="text-xs font-semibold text-slate-800">${task.title}</div>
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200">${task.estMin}m</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-semibold flex items-center gap-1 text-slate-500">
+                      <span class="w-2 h-2 rounded-full" style="background:${paper.color}"></span> ${paper.title}
+                    </span>
+                    <div class="flex gap-1">
+                      <button class="btn-start-timer text-[10px] font-semibold px-2 py-1 rounded bg-slate-900 text-white" data-pid="${paper.id}" data-tid="${task.id}" data-title="${task.title}">▶</button>
+                      <button class="btn-done-task text-[10px] font-semibold px-2 py-1 rounded bg-emerald-600 text-white" data-pid="${paper.id}" data-tid="${task.id}">✓</button>
+                    </div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const unEl = document.getElementById("unassigned-tasks");
+      unEl.innerHTML = unassigned.length === 0
+        ? `<div class="text-xs text-slate-400">Tutti i task sono completati o già pianificati!</div>`
+        : unassigned.map(({ paper, task }) => `
+          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-100 hover:bg-slate-50">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-800 truncate">${task.title} <span class="text-slate-400 font-normal">(${task.estMin}m)</span></div>
+              <div class="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                <span class="w-2 h-2 rounded-full" style="background:${paper.color}"></span> ${paper.title}
+              </div>
+            </div>
+            <div class="flex gap-1">
+              ${SLOTS.map(s => `<button class="btn-assign-slot text-[10px] font-semibold px-2 py-1 rounded border border-slate-200 hover:bg-slate-900 hover:text-white transition" data-pid="${paper.id}" data-tid="${task.id}" data-slot="${s}">${s}</button>`).join("")}
+            </div>
+          </div>
+        `).join("");
+
+      document.querySelectorAll(".btn-assign-slot").forEach(b => {
+        b.addEventListener("click", () => {
+          const p = state.papers.find(x => x.id === b.dataset.pid);
+          const t = p?.tasks?.find(x => x.id === b.dataset.tid);
+          if (t) { t.plannedDate = todayStr(); t.slot = b.dataset.slot; saveState(); }
+        });
+      });
+
+      document.querySelectorAll(".btn-done-task").forEach(b => {
+        b.addEventListener("click", () => {
+          const p = state.papers.find(x => x.id === b.dataset.pid);
+          const t = p?.tasks?.find(x => x.id === b.dataset.tid);
+          if (t) {
+            t.done = true;
+            state.logs.push({ date: todayStr(), paperId: p.id, taskTitle: t.title, minutes: Number(t.estMin) || 30 });
+            saveState();
+          }
+        });
+      });
+
+      document.querySelectorAll(".btn-start-timer").forEach(b => {
+        b.addEventListener("click", () => startTimer(b.dataset.pid, b.dataset.tid, b.dataset.title));
+      });
+    }
+
+    function renderCalendar() {
+      const grid = document.getElementById("heatmap-grid");
+      const days = [];
+      for (let i = 83; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+
+      grid.innerHTML = days.map(d => {
+        const dayLogs = state.logs.filter(l => l.date === d);
+        const colors = [...new Set(dayLogs.map(l => state.papers.find(p => p.id === l.paperId)?.color || "#94a3b8"))];
+        let bg = "#f1f5f9";
+        if (colors.length === 1) bg = colors[0];
+        else if (colors.length > 1) bg = `linear-gradient(135deg, ${colors.slice(0, 3).join(", ")})`;
+        return `<button data-date="${d}" title="${d}" class="heatmap-day aspect-square rounded-md border border-slate-200/70 transition hover:scale-110" style="background:${bg}"></button>`;
+      }).join("");
+
+      document.getElementById("heatmap-legend").innerHTML = state.papers.map(p => `
+        <span class="flex items-center gap-1.5 text-slate-600">
+          <span class="w-2.5 h-2.5 rounded-sm" style="background:${p.color}"></span> ${p.title}
+        </span>
+      `).join("");
+
+      // Calculate streak
+      let streak = 0;
+      const loggedDates = new Set(state.logs.map(l => l.date));
+      for (let i = 0; i < 84; i++) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        if (loggedDates.has(d.toISOString().slice(0, 10))) streak++;
+        else if (i > 0) break;
+      }
+      document.getElementById("streak-badge").textContent = `🔥 Streak: ${streak} gg`;
+
+      document.querySelectorAll(".heatmap-day").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset.date;
+          const logs = state.logs.filter(l => l.date === d);
+          const el = document.getElementById("day-detail");
+          if (logs.length === 0) {
+            el.innerHTML = `<b>${d}</b>: nessuna sessione registrata.`;
+          } else {
+            el.innerHTML = `<div class="font-bold text-slate-900 mb-2">${d}</div>` + logs.map(l => {
+              const p = state.papers.find(x => x.id === l.paperId);
+              return `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-50 last:border-0">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${p?.color || '#94a3b8'}"></span> <b>${p?.title || "Paper"}</b> — ${l.taskTitle}</span>
+                <span class="font-semibold text-slate-700">${l.minutes} min</span>
+              </div>`;
+            }).join("");
+          }
+        });
+      });
+    }
+
+    // Timer
+    function startTimer(paperId, taskId, taskTitle) {
+      if (activeTimer?.interval) clearInterval(activeTimer.interval);
+      activeTimer = { paperId, taskId, taskTitle, startedAt: Date.now(), interval: null };
+      document.getElementById("timer-banner").classList.remove("hidden");
+      document.getElementById("timer-task-label").textContent = taskTitle;
+      activeTimer.interval = setInterval(() => {
+        const sec = Math.floor((Date.now() - activeTimer.startedAt) / 1000);
+        const m = String(Math.floor(sec / 60)).padStart(2, "0");
+        const s = String(sec % 60).padStart(2, "0");
+        document.getElementById("timer-display").textContent = `${m}:${s}`;
+      }, 1000);
+    }
+
+    document.getElementById("timer-stop").addEventListener("click", () => {
+      if (!activeTimer) return;
+      clearInterval(activeTimer.interval);
+      const mins = Math.max(1, Math.round((Date.now() - activeTimer.startedAt) / 60000));
+      state.logs.push({ date: todayStr(), paperId: activeTimer.paperId, taskTitle: activeTimer.taskTitle, minutes: mins });
+      activeTimer = null;
+      document.getElementById("timer-banner").classList.add("hidden");
+      saveState();
+    });
+
+    // Modal
+    const modal = document.getElementById("paper-modal");
+    function openModal(id = null) {
+      const p = id ? state.papers.find(x => x.id === id) : null;
+      document.getElementById("modal-title").textContent = p ? "Modifica Articolo" : "Nuovo Articolo";
+      document.getElementById("f-id").value = p?.id || "";
+      document.getElementById("f-title").value = p?.title || "";
+      document.getElementById("f-color").value = p?.color || PALETTE[state.papers.length % PALETTE.length];
+      document.getElementById("f-venue").value = p?.venue || "";
+      document.getElementById("f-deadline").value = p?.deadline || "";
+      document.getElementById("f-status").value = p?.status || "Prima stesura";
+      document.getElementById("f-authors").value = p?.authors || "";
+      document.getElementById("f-next").value = p?.next || "";
+      document.getElementById("f-link").value = p?.link || "";
+      document.getElementById("f-notes").value = p?.notes || "";
+      editingTasks = p ? JSON.parse(JSON.stringify(p.tasks || [])) : [];
+      document.getElementById("btn-delete-paper").classList.toggle("hidden", !p);
+      renderModalTasks();
+      modal.classList.remove("hidden");
+    }
+
+    function renderModalTasks() {
+      const el = document.getElementById("modal-tasks");
+      el.innerHTML = editingTasks.map((t, i) => `
+        <div class="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg">
+          <input type="checkbox" ${t.done ? "checked" : ""} data-idx="${i}" class="chk-task" />
+          <span class="flex-1 ${t.done ? "line-through text-slate-400" : "text-slate-700"}">${t.title}</span>
+          <span class="text-[10px] font-semibold text-slate-500">${t.estMin}m</span>
+          <button type="button" data-idx="${i}" class="btn-del-task text-rose-500 font-bold px-1">&times;</button>
+        </div>
+      `).join("");
+      el.querySelectorAll(".chk-task").forEach(c => c.addEventListener("change", () => { editingTasks[c.dataset.idx].done = c.checked; renderModalTasks(); }));
+      el.querySelectorAll(".btn-del-task").forEach(b => b.addEventListener("click", () => { editingTasks.splice(b.dataset.idx, 1); renderModalTasks(); }));
+    }
+
+    document.getElementById("btn-add-task").addEventListener("click", () => {
+      const title = document.getElementById("new-task-title").value.trim();
+      const estMin = Number(document.getElementById("new-task-min").value);
+      if (!title) return;
+      editingTasks.push({ id: "t_" + Date.now(), title, estMin, done: false });
+      document.getElementById("new-task-title").value = "";
+      renderModalTasks();
+    });
+
+    document.getElementById("paper-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = document.getElementById("f-id").value || "p_" + Date.now();
+      const paper = {
+        id,
+        title: document.getElementById("f-title").value.trim(),
+        color: document.getElementById("f-color").value,
+        venue: document.getElementById("f-venue").value.trim(),
+        deadline: document.getElementById("f-deadline").value,
+        status: document.getElementById("f-status").value,
+        authors: document.getElementById("f-authors").value.trim(),
+        next: document.getElementById("f-next").value.trim(),
+        link: document.getElementById("f-link").value.trim(),
+        notes: document.getElementById("f-notes").value.trim(),
+        tasks: editingTasks
+      };
+      const idx = state.papers.findIndex(x => x.id === id);
+      if (idx >= 0) state.papers[idx] = paper;
+      else state.papers.push(paper);
+      modal.classList.add("hidden");
+      saveState();
+    });
+
+    document.getElementById("btn-delete-paper").addEventListener("click", () => {
+      const id = document.getElementById("f-id").value;
+      if (!confirm("Eliminare questo articolo?")) return;
+      state.papers = state.papers.filter(x => x.id !== id);
+      modal.classList.add("hidden");
+      saveState();
+    });
+
+    document.getElementById("btn-new-paper").addEventListener("click", () => openModal(null));
+    document.getElementById("modal-close").addEventListener("click", () => modal.classList.add("hidden"));
+    document.getElementById("btn-cancel").addEventListener("click", () => modal.classList.add("hidden"));
+    document.getElementById("daily-budget-select").addEventListener("change", (e) => {
+      state.dailyBudgetHours = Number(e.target.value);
+      saveState();
+    });
+
+    document.getElementById("btn-export").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `paper-pipeline-backup-${todayStr()}.json`;
+      a.click();
+    });
+  </script>
+</body>
+</html>
